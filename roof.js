@@ -84,13 +84,15 @@ function makeRoof() {
     for (const o of him.arms) { if (!dt || calm) { o.now.copy(o.target); o.vel.set(0, 0, 0); } else spring(o, dt, 420, 36); him.reach(o);
       // Fingers open like a puppeteer's and pull one after another
       const on = o === L ? onL : onR, f = o.pull || (o.pull = [0, 0, 0, 0, 0]);
-      o.fingers.forEach(([k, k2, th], i) => { const p = (time * .42 + i * .2 + (o.s > 0 ? .1 : 0)) % 1; f[i] = calm ? 0 : bump(0, .16, .2, .46, p) * on; k.rotation.y = th ? -o.s * (.75 + .25 * on) : o.s * (i - 1.5) * .19 * on; k.rotation.x += f[i] * (th ? .35 : .62); k2.rotation.x += f[i] * (th ? .3 : .5); }); }
+      for (let i = 0; i < 5; i++) { const p = (time * .42 + i * .2 + (o.s > 0 ? .1 : 0)) % 1; f[i] = calm ? 0 : bump(0, .18, .22, .52, p) * on; }
+      // In a real hand no finger moves quite alone: its neighbours follow a little
+      o.fingers.forEach(([k, k2, th, , k3], i) => { const g = th ? f[4] : Math.min(1, f[i] + .34 * ((i ? f[i - 1] : 0) + (i < 3 ? f[i + 1] : 0))); k.rotation.y = mix(k.rotation.y, th ? -o.s * .95 : o.s * [-.17, -.03, .10, .22][i], on); k.rotation.x += g * (th ? .28 : .36); k2.rotation.x += g * (th ? .24 : .40); k3.rotation.x += g * .22; }); }
 
     const tall = Math.max(7.4, 6.1 / cam.aspect) * (1 + .05 * Math.cos(Math.min(t, 5) / 5 * Math.PI)), dist = tall / (2 * Math.tan(cam.fov * Math.PI / 360)), cyy = tall * .5 - (wide ? 1.05 : 1.1);
     cam.position.set(mx * .35, cyy - 1.5 - my * .15, -2.7 + dist); cam.lookAt(0, cyy, -2.7); cam.setViewOffset(W, H, 0, wide ? 0 : H * .33 * end, W, H);
     // Where every fingertip is on the screen, so the threads can start there
     cam.updateMatrixWorld(); him.root.updateMatrixWorld(true); const px = v => { v.project(cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]; };
-    const grab = (o, on, x, y, z) => { const now = px(tipV.copy(o.now)), rest = px(tipV.set(x, y, z)); return { on, pull: o.pull, tips: o.fingers.map(([, k2, , len]) => px(tipV.set(0, 0, len * 1.15).applyMatrix4(k2.matrixWorld))), off: [now[0] - rest[0], now[1] - rest[1]] }; };
+    const grab = (o, on, x, y, z) => { const now = px(tipV.copy(o.now)), rest = px(tipV.set(x, y, z)); return { on, pull: o.pull, tips: o.fingers.map(([, , , len, k3]) => px(tipV.set(0, 0, len * 1.2).applyMatrix4(k3.matrixWorld))), off: [now[0] - rest[0], now[1] - rest[1]] }; };
     const jx = mix(HX, g2, join); chart.draw(t, time, W, H, end, calm, grab(L, onL, -jx, mix(HY, 2.3, join), -1.7), grab(R, onR, mix(jx, HX, hold), mix(mix(HY, 2.3, join), HY, hold), -1.7));
   } };
 }

@@ -112,20 +112,29 @@ function makePerson() {
   // Arms: two-bone reach towards a target on the bench. Jacket sleeves, then a band of shirt cuff.
   const A = 1.62, B = 1.5, seg = (geo, m) => line(root, geo, m);
   const lay = (o, a, b) => { o.position.copy(a).lerp(b, .5); o.scale.y = a.distanceTo(b); o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize()); };
+  // Hands: one continuous skin (hand.js) that real finger bones bend, three to a finger
+  const bytes = (s, K) => new K(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), flesh = toon(K.skin, { skinning: true }), ink_ = ink(.0105).clone(), nail = new T.SphereGeometry(1, 12, 8), nailSkin = toon('#f1c4a6');
+  ink_.skinning = true; ink_.onBeforeCompile = sh => { sh.vertexShader = 'attribute float inky;\n' + sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normalize(normal) * .0105 * inky;'); }; // thinner line inside the creases ink_.customProgramCacheKey = () => 'ink-hand';
+  const handSkin = s => {
+    const P = bytes(HANDSKIN.p, Int16Array), N = bytes(HANDSKIN.n, Int8Array), I = bytes(HANDSKIN.i, Uint16Array).slice(), p = new Float32Array(P.length), n = new Float32Array(P.length), g = new T.BufferGeometry();
+    for (let i = 0; i < P.length; i++) { const m = i % 3 ? 1 : s; p[i] = P[i] / 30000 * m; n[i] = N[i] / 127 * m; } if (s < 0) for (let i = 0; i < I.length; i += 3) { const t = I[i]; I[i] = I[i + 1]; I[i + 1] = t; }
+    g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(n, 3)); g.setAttribute('skinIndex', new T.BufferAttribute(Uint16Array.from(bytes(HANDSKIN.s, Uint8Array)), 4)); g.setAttribute('skinWeight', new T.BufferAttribute(Float32Array.from(bytes(HANDSKIN.w, Uint8Array), w => w / 255), 4)); g.setAttribute('inky', new T.BufferAttribute(Float32Array.from(bytes(HANDSKIN.k, Uint8Array), w => w / 255 * 1.3 - .3), 1)); g.setIndex(new T.BufferAttribute(I, 1)); return g;
+  };
   const arms = [-1, 1].map(s => {
     const o = {
       s, upper: seg(new T.CylinderGeometry(.29, .215, 1, 24), jacket), ball: seg(new T.SphereGeometry(.3, 24, 18), jacket), elbow: seg(new T.SphereGeometry(.215, 20, 16), jacket),
-      sleeve: seg(new T.CylinderGeometry(.215, .16, 1, 24), jacket), cuff: seg(new T.TorusGeometry(.115, .04, 10, 28), shirt), fore: seg(new T.CylinderGeometry(.1, .1, 1, 18), skin),
+      sleeve: seg(new T.CylinderGeometry(.215, .16, 1, 24), jacket), cuff: seg(new T.TorusGeometry(.115, .04, 10, 28), shirt), fore: seg(new T.CylinderGeometry(.084, .09, 1, 18), skin),
       hand: new T.Group(), fingers: [], target: new T.Vector3(s, .5, 0), now: new T.Vector3(s, .5, 0), curl: .6
     };
     root.add(o.hand);
-    line(o.hand, slab(.27, .12, .32, .07, .04), skin, 0, -.06, .16, .012); put(o.hand, new T.SphereGeometry(.105, 16, 12), skin);
-    for (let i = 0; i < 5; i++) {
-      const th = i === 4, k1 = new T.Group(), k2 = new T.Group(), L = th ? .15 : [.15, .175, .165, .13][i], r = th ? .047 : .039;
-      k1.position.set(th ? -s * .12 : s * (-.1 + i * .067), th ? -.02 : .01, th ? .1 : .32); if (th) k1.rotation.y = -s * .75;
-      const bone = p => { const m = line(p, new T.CylinderGeometry(r * .92, r, L, 12), skin, 0, 0, L / 2, .01); m.rotation.x = Math.PI / 2; line(p, new T.SphereGeometry(r, 12, 10), skin, 0, 0, 0, .01); line(p, new T.SphereGeometry(r * .92, 12, 10), skin, 0, 0, L, .01); };
-      bone(k1); k2.position.z = L; bone(k2); k1.add(k2); o.hand.add(k1); o.fingers.push([k1, k2, th, L]);
-    }
+    const rig = new T.Group(), root_ = new T.Bone(), bones = [root_], side = v => new T.Vector3(v[0] * s, v[1], v[2]); rig.add(root_);
+    HANDSKIN.F.forEach((f, i) => { // the bones, first in the position the skin was shaped around
+      const [k1, k2, k3] = [new T.Bone(), new T.Bone(), new T.Bone()]; k1.position.copy(side(f.b)); k1.rotation.set(f.e[0], f.e[1] * s, f.e[2] * s); k2.position.z = f.L[0]; k3.position.z = f.L[1]; root_.add(k1); k1.add(k2); k2.add(k3); bones.push(k1, k2, k3);
+      const n = put(k3, nail, nailSkin, 0, f.r[3] * .80, f.L[2] - f.r[3] * .15); n.scale.set(f.r[3] * .66, f.r[3] * .30, f.r[3] * .92); n.castShadow = false; o.fingers.push([k1, k2, i === 4, f.L[2], k3]);
+    });
+    rig.updateMatrixWorld(true); const skeleton = new T.Skeleton(bones, bones.map(b => b.matrixWorld.clone().invert())), geo = handSkin(s);
+    for (const m of [flesh, ink_]) { const q = new T.SkinnedMesh(geo, m); q.bind(skeleton, new T.Matrix4()); q.frustumCulled = false; q.castShadow = m === flesh; q.receiveShadow = false; o.hand.add(q); }
+    o.hand.add(rig);
     return o;
   });
   const driver = new T.Group(); arms[1].hand.add(driver); driver.position.set(-.04, -.1, .42); driver.rotation.x = .5;
@@ -133,7 +142,7 @@ function makePerson() {
 
   // Join the parts of each limb that move together
   for (const o of arms) for (const q of [o.upper, o.ball, o.elbow, o.sleeve, o.cuff, o.fore]) q.receiveShadow = false;
-   fuse(body, [head]); for (const o of arms) { fuse(o.hand, [...o.fingers.map(f => f[0]), driver]); for (const [k1, k2] of o.fingers) { fuse(k1, [k2]); fuse(k2); } o.hand.traverse(q => { q.receiveShadow = false; }); }
+   fuse(body, [head]); 
 
   const sh = new T.Vector3(), d = new T.Vector3(), el = new T.Vector3(), hd = new T.Vector3(), t1 = new T.Vector3(), t2 = new T.Vector3(), basis = new T.Matrix4();
   function reach(o) {
@@ -151,14 +160,15 @@ function makePerson() {
     const up = o.wave ? new T.Vector3(0, 0, -1) : new T.Vector3(0, 1, 0), fw = d.clone(); if (!o.wave) fw.y *= .45; fw.normalize();
     const xx = up.clone().cross(fw).normalize(); basis.makeBasis(xx, fw.clone().cross(xx), fw);
     o.hand.position.copy(hd); o.hand.quaternion.setFromRotationMatrix(basis);
-    for (const [k, k2, th] of o.fingers) { k.rotation.x = o.curl * (th ? .35 : 1); k2.rotation.x = o.curl * (th ? .5 : 1.1); }
+    // At rest the fingers don't line up: each bends a little more than the one before it, and they fan out as the hand opens
+    const c = o.curl; o.fingers.forEach(([k, k2, th, , k3], i) => { if (th) { k.rotation.set(.12 + c * .26, -o.s * (.84 - c * .16), 0); k2.rotation.x = .08 + c * .32; k3.rotation.x = .06 + c * .4; } else { k.rotation.set(c * [.78, .92, 1.04, 1.12][i], o.s * [-.10, -.01, .08, .19][i] * (1.15 - c * .7), 0); k2.rotation.x = .07 + c * [.95, 1.05, 1.1, 1.05][i]; k3.rotation.x = .05 + c * .6; } });
   }
   // Holding things: the point between thumb and finger (or the tip of a pointing finger) lands exactly on the target
-  const GRIP = [[.7, .75], [.8, .8], [.95, .9], [1.1, 1], [.45, .2]], POINT = [[.15, .15], [1.3, 1.3], [1.35, 1.3], [1.4, 1.3], [.7, .6]], tip = new T.Vector3();
+  const [g1, g2, g3, gy, gx, t_2, t_3, gz] = HANDSKIN.pinch, tip = new T.Vector3(), GRIP = [[g1, -.03, 0, g2, g3], [.86, .02, 0, .92, .5], [1.0, .07, 0, 1.0, .58], [1.12, .13, 0, 1.0, .6], [gx, gy, gz, t_2, t_3]], POINT = [[.12, -.03, 0, .12, .08], [1.22, .01, 0, 1.5, .85], [1.3, .04, 0, 1.5, .85], [1.34, .08, 0, 1.45, .8], [.62, -.18, 0, .55, .6]];
   function hold(o, k, point) {
     o.at = o.at || new T.Vector3(); o.at.copy(o.now);
-    for (let n = 0; n < (k > .01 ? 3 : 1); n++) { reach(o); if (k > .01) { tip.set(-o.s * mix(.11, .1, point), mix(-.21, -.085, point), mix(.41, .6, point)).applyQuaternion(o.hand.quaternion); o.at.copy(o.now).addScaledVector(tip, -k); } }
-    reach(o); o.fingers.forEach(([a, b, th], i) => { a.rotation.x = mix(a.rotation.x, mix(GRIP[i][0], POINT[i][0], point), k); b.rotation.x = mix(b.rotation.x, mix(GRIP[i][1], POINT[i][1], point), k); a.rotation.y = th ? -o.s * mix(.75, .06, k) : 0; });
+    for (let n = 0; n < (k > .01 ? 3 : 1); n++) { reach(o); if (k > .01) { const G = HANDSKIN.grip, P = HANDSKIN.tip; tip.set(o.s * mix(G[0], P[0], point), mix(G[1], P[1], point), mix(G[2], P[2], point)).applyQuaternion(o.hand.quaternion); o.at.copy(o.now).addScaledVector(tip, -k); } }
+    reach(o); if (k > 0) o.fingers.forEach(([a, b, , , c], i) => { const m = j => mix(GRIP[i][j], POINT[i][j], point); a.rotation.set(mix(a.rotation.x, m(0), k), mix(a.rotation.y, o.s * m(1), k), o.s * m(2) * k); b.rotation.x = mix(b.rotation.x, m(3), k); c.rotation.x = mix(c.rotation.x, m(4), k); });
   }
   return { root, body, head, neck, brows, arms, driver, reach, hold };
 }
